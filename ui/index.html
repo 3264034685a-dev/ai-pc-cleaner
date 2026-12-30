@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 电脑管家 · 智能磁盘清理与风险助手</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --card-hover: #263449;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --primary: #3b82f6;
+    --primary-hover: #2563eb;
+    --green: #10b981;
+    --yellow: #f59e0b;
+    --red: #ef4444;
+    --purple: #8b5cf6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 20px 24px 40px;
+  }
+  .container { max-width: 1120px; margin: 0 auto; }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 12px; margin-bottom: 20px;
+    padding-bottom: 16px; border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 42px; height: 42px; border-radius: 12px;
+    background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; font-weight: bold;
+  }
+  .brand h1 { font-size: 20px; font-weight: 700; }
+  .brand p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .header-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+  .btn {
+    border: none; border-radius: 8px; padding: 8px 15px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: all 0.15s ease; color: #fff; background: var(--primary);
+  }
+  .btn:hover { background: var(--primary-hover); transform: translateY(-1px); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  .btn-outline {
+    background: transparent; border: 1px solid var(--border); color: var(--text);
+  }
+  .btn-outline:hover { background: var(--card-hover); }
+  .btn-green { background: var(--green); }
+  .btn-green:hover { background: #059669; }
+  .btn-purple { background: var(--purple); }
+  .btn-purple:hover { background: #7c3aed; }
+  .btn-red { background: var(--red); }
+  .btn-red:hover { background: #dc2626; }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 600;
+  }
+  .badge-green { background: rgba(16,185,129,0.15); color: #34d399; }
+  .badge-yellow { background: rgba(245,158,11,0.15); color: #fbbf24; }
+  .badge-red { background: rgba(239,68,68,0.15); color: #f87171; }
+  .badge-admin { background: rgba(59,130,246,0.18); color: #60a5fa; }
+
+  .drives-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px; margin-bottom: 20px;
+  }
+  .drive-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 16px;
+  }
+  .drive-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .drive-name { font-size: 16px; font-weight: 700; }
+  .drive-free { font-size: 13px; color: #34d399; font-weight: 600; }
+  .progress-bg {
+    height: 8px; background: #0f172a; border-radius: 999px; overflow: hidden; margin-bottom: 6px;
+  }
+  .progress-bar { height: 100%; border-radius: 999px; transition: width 0.4s ease; }
+  .drive-meta { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+
+  .toolbar {
+    display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 12px; background: var(--card);
+    border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 16px; margin-bottom: 16px;
+  }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab {
+    background: transparent; border: 1px solid transparent; color: var(--muted);
+    padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .tab.active {
+    background: rgba(59,130,246,0.16); border-color: rgba(59,130,246,0.4); color: #fff;
+  }
+  .tab:hover:not(.active) { color: var(--text); background: var(--card-hover); }
+
+  .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  .controls label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
+  select, input[type="number"], input[type="text"], input[type="password"] {
+    background: #0f172a; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 6px 10px; font-size: 13px; outline: none;
+  }
+  select:focus, input:focus { border-color: var(--primary); }
+
+  .panel {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px; margin-bottom: 16px;
+  }
+  .panel-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px; flex-wrap: wrap; gap: 8px;
+  }
+  .panel-title { font-size: 15px; font-weight: 700; }
+  .hint { font-size: 12px; color: var(--muted); }
+
+  .item-list { display: flex; flex-direction: column; gap: 8px; }
+  .item-row {
+    display: grid; grid-template-columns: 24px 1fr auto; gap: 12px;
+    align-items: center; padding: 10px 12px; border-radius: 10px;
+    background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(51,65,85,0.6);
+  }
+  .item-row:hover { border-color: var(--border); background: rgba(15, 23, 42, 0.85); }
+  .item-row input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; accent-color: var(--primary); }
+  .item-main { min-width: 0; }
+  .item-name { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .item-path {
+    font-size: 12px; color: var(--muted); margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .item-desc { font-size: 12px; color: #cbd5e1; margin-top: 3px; }
+  .item-size { font-size: 14px; font-weight: 700; text-align: right; white-space: nowrap; }
+  .item-date { font-size: 11px; color: var(--muted); text-align: right; margin-top: 2px; }
+
+  .ai-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 820px) { .ai-grid { grid-template-columns: 1fr; } }
+  textarea {
+    width: 100%; min-height: 260px; background: #0f172a; color: #e2e8f0;
+    border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+    font-family: Consolas, monospace; font-size: 12px; line-height: 1.5; resize: vertical;
+  }
+  .ai-output {
+    background: #0f172a; border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px; min-height: 260px; white-space: pre-wrap;
+    font-size: 13px; line-height: 1.65; color: #e2e8f0; overflow-y: auto; max-height: 460px;
+  }
+  .form-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+  .form-row label { font-size: 12px; color: var(--muted); }
+
+  .log-box {
+    background: #0b1120; border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px; font-size: 12px; max-height: 180px; overflow-y: auto;
+    font-family: Consolas, "Microsoft YaHei UI", monospace; line-height: 1.6;
+  }
+  .log-ok { color: #34d399; }
+  .log-err { color: #f87171; }
+  .log-skip { color: #94a3b8; }
+
+  .empty { text-align: center; padding: 36px 12px; color: var(--muted); font-size: 13px; }
+  .hidden { display: none !important; }
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; background: #1e293b;
+    border: 1px solid var(--primary); color: #fff; padding: 10px 16px;
+    border-radius: 10px; font-size: 13px; box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    z-index: 999; opacity: 0; transform: translateY(10px); transition: all 0.2s;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="brand">
+      <div class="logo">🧹</div>
+      <div>
+        <h1>AI 电脑管家 <span id="adminBadge" class="badge badge-admin hidden">管理员模式</span></h1>
+        <p>本地极速扫描 · 三色风险分级 · 隐私脱敏 AI 智能解读（默认移入回收站）</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-outline" id="btnAdmin" onclick="relaunchAdmin()">🛡️ 以管理员身份重启</button>
+      <button class="btn btn-purple" onclick="switchTab('ai')">🤖 AI 解读与提示</button>
+      <button class="btn" id="btnScan" onclick="runScan()">🔍 开始全面扫描</button>
+    </div>
+  </header>
+
+  <div class="drives-grid" id="drivesGrid"></div>
+
+  <div class="toolbar">
+    <div class="tabs">
+      <button class="tab active" data-tab="safe" onclick="switchTab('safe')">🟢 安全缓存 <span id="cnt-safe"></span></button>
+      <button class="tab" data-tab="aged" onclick="switchTab('aged')">🟡 AI 历史与旧日志 <span id="cnt-aged"></span></button>
+      <button class="tab" data-tab="installers" onclick="switchTab('installers')">🔴 安装包与大型软件 <span id="cnt-inst"></span></button>
+      <button class="tab" data-tab="ai" onclick="switchTab('ai')">🤖 AI 智能解读</button>
+    </div>
+    <div class="controls">
+      <label title="按最后修改时间筛选旧的 AI 历史快照与附件">
+        保留最近
+        <input type="number" id="daysInput" value="30" min="1" max="365" style="width:64px"> 天
+      </label>
+      <label title="强烈建议开启：删除的文件会先进入回收站，随时可还原">
+        <input type="checkbox" id="recycleCheck" checked> 移入回收站（安全）
+      </label>
+      <button class="btn btn-green" id="btnClean" onclick="cleanSelected()" disabled>✨ 清理已勾选 (<span id="selectedSize">0 MB</span>)</button>
+    </div>
+  </div>
+
+  <!-- Tab 1: Safe Caches -->
+  <div id="tab-safe" class="panel">
+    <div class="panel-header">
+      <div>
+        <div class="panel-title">🟢 安全缓存与自动更新器残留</div>
+        <div class="hint">系统 Temp、开发包缓存（uv/pip/npm）、HuggingFace 缓存及桌面软件更新残留，清理无风险。</div>
+      </div>
+      <button class="btn btn-outline btn-sm" onclick="toggleSelectAll('safe')">全选 / 取消</button>
+    </div>
+    <div class="item-list" id="list-safe"><div class="empty">点击右上角「🔍 开始全面扫描」即可检测可清理项目</div></div>
+  </div>
+
+  <!-- Tab 2: Aged AI Data -->
+  <div id="tab-aged" class="panel hidden">
+    <div class="panel-header">
+      <div>
+        <div class="panel-title">🟡 AI 工具历史数据与旧日志（按时间精准筛选）</div>
+        <div class="hint">仅清理超过设定天数未改动的旧附件/旧快照，以及纯缓存日志；近期在用的会话与项目完整保留。</div>
+      </div>
+      <button class="btn btn-outline btn-sm" onclick="toggleSelectAll('aged')">全选 / 取消</button>
+    </div>
+    <div class="item-list" id="list-aged"><div class="empty">请先点击「🔍 开始全面扫描」</div></div>
+  </div>
+
+  <!-- Tab 3: Installers & Installed Apps -->
+  <div id="tab-installers" class="panel hidden">
+    <div class="panel-header">
+      <div>
+        <div class="panel-title">🔴 下载/桌面大体积安装包（&gt; 20 MB）</div>
+        <div class="hint">人工确认已安装或已解压后，可勾选清理释放空间。</div>
+      </div>
+    </div>
+    <div class="item-list" id="list-installers" style="margin-bottom:20px"><div class="empty">请先点击「🔍 开始全面扫描」</div></div>
+
+    <div class="panel-header" style="padding-top:14px;border-top:1px solid var(--border)">
+      <div>
+        <div class="panel-title">📦 本机已安装大型软件（官方安全卸载）</div>
+        <div class="hint">绝不暴力删除安装目录，点击右侧按钮直接唤起软件自带的官方卸载程序。</div>
+      </div>
+    </div>
+    <div class="item-list" id="list-apps"><div class="empty">请先点击「🔍 开始全面扫描」</div></div>
+  </div>
+
+  <!-- Tab 4: AI Advisor -->
+  <div id="tab-ai" class="panel hidden">
+    <div class="panel-header">
+      <div>
+        <div class="panel-title">🤖 AI 智能诊断与人类清理提示（已自动脱敏用户名）</div>
+        <div class="hint">无需配置即可一键复制脱敏报告发给任意 AI；也可填写 OpenAI 兼容 API（如 DeepSeek / 本地 Ollama）直接生成提示。</div>
+      </div>
+      <button class="btn btn-outline btn-sm" onclick="copyReport()">📋 一键复制脱敏报告给任意 AI</button>
+    </div>
+    <div class="ai-grid">
+      <div>
+        <div class="form-row">
+          <label>脱敏后的扫描报告（所有路径中的用户名已替换为 &lt;USER&gt;）</label>
+          <textarea id="reportArea" placeholder="先点击右上角「开始全面扫描」，这里会自动生成脱敏报告..."></textarea>
+        </div>
+      </div>
+      <div>
+        <div class="form-row">
+          <label>API 地址（支持 DeepSeek / OpenAI / 豆包 / 本地 Ollama，仅存本机浏览器）</label>
+          <input type="text" id="apiBase" placeholder="例如 https://api.deepseek.com/v1 或 http://localhost:11434/v1">
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+          <div class="form-row" style="margin:0">
+            <label>模型名称</label>
+            <input type="text" id="apiModel" placeholder="例如 deepseek-chat / qwen2.5">
+          </div>
+          <div class="form-row" style="margin:0">
+            <label>API Key（本地 Ollama 可留空）</label>
+            <input type="password" id="apiKey" placeholder="sk-...">
+          </div>
+        </div>
+        <button class="btn btn-purple" id="btnAskAI" onclick="askAI()" style="width:100%;justify-content:center;margin-bottom:10px">✨ 让 AI 解读风险并给出清理建议</button>
+        <div class="ai-output" id="aiOutput">AI 解读结果会显示在这里...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Cleanup Log -->
+  <div class="panel">
+    <div class="panel-header" style="margin-bottom:8px">
+      <div class="panel-title" style="font-size:13px">📜 操作日志</div>
+      <span class="hint" id="logSummary">就绪</span>
+    </div>
+    <div class="log-box" id="logBox"><div class="log-skip">等待扫描...</div></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  let scanData = { safe: [], aged: [], installers: [], apps: [], sanitized_report: "" };
+  const selectedIds = new Set();
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 2600);
+  }
+
+  function fmtSize(mb) {
+    return mb >= 1024 ? (mb / 1024).toFixed(2) + " GB" : mb.toFixed(1) + " MB";
+  }
+
+  function renderDrives(drives) {
+    const g = document.getElementById("drivesGrid");
+    g.innerHTML = drives.map(d => {
+      const color = d.used_pct > 85 ? "#ef4444" : d.used_pct > 70 ? "#f59e0b" : "#10b981";
+      return `
+        <div class="drive-card">
+          <div class="drive-top">
+            <span class="drive-name">本地磁盘 (${d.drive})</span>
+            <span class="drive-free">剩余 ${d.free_gb} GB</span>
+          </div>
+          <div class="progress-bg">
+            <div class="progress-bar" style="width:${d.used_pct}%;background:${color}"></div>
+          </div>
+          <div class="drive-meta">
+            <span>已用 ${d.used_gb} GB / ${d.total_gb} GB</span>
+            <span>${d.used_pct}%</span>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll(".tab").forEach(el => el.classList.toggle("active", el.dataset.tab === name));
+    ["safe", "aged", "installers", "ai"].forEach(t => {
+      document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
+    });
+  }
+
+  function renderItems(listKey, containerId) {
+    const items = scanData[listKey] || [];
+    const box = document.getElementById(containerId);
+    if (!items.length) {
+      box.innerHTML = `<div class="empty">🎉 很干净！未发现需要清理的项目。</div>`;
+      return;
+    }
+    box.innerHTML = items.map(it => {
+      const checked = selectedIds.has(it.id) ? "checked" : "";
+      const badge = it.risk === "green"
+        ? `<span class="badge badge-green">安全可清</span>`
+        : it.risk === "yellow"
+          ? `<span class="badge badge-yellow">按时间筛选</span>`
+          : `<span class="badge badge-red">人工确认</span>`;
+      const adminTag = it.needs_admin ? `<span class="badge badge-admin">需管理员</span>` : "";
+      return `
+        <div class="item-row">
+          <input type="checkbox" ${checked} onchange="toggleItem('${encodeURIComponent(it.id)}', this.checked)">
+          <div class="item-main">
+            <div class="item-name">${escapeHtml(it.name)} ${badge} ${adminTag}</div>
+            <div class="item-path" title="${escapeHtml(it.path)}">${escapeHtml(it.path)}</div>
+            <div class="item-desc">${escapeHtml(it.description)}</div>
+          </div>
+          <div>
+            <div class="item-size">${fmtSize(it.size_mb)}</div>
+            <div class="item-date">最近: ${it.latest || "-"}</div>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  function renderApps() {
+    const apps = scanData.apps || [];
+    const box = document.getElementById("list-apps");
+    if (!apps.length) {
+      box.innerHTML = `<div class="empty">未检测到超过 50 MB 的已安装软件记录</div>`;
+      return;
+    }
+    box.innerHTML = apps.map((a, idx) => `
+      <div class="item-row" style="grid-template-columns:1fr auto auto">
+        <div class="item-main">
+          <div class="item-name">${escapeHtml(a.name)}</div>
+          <div class="item-path">安装日期: ${escapeHtml(a.install_date || "未知")}</div>
+        </div>
+        <div class="item-size" style="margin-right:8px">${fmtSize(a.size_mb)}</div>
+        <button class="btn btn-outline btn-sm" onclick="uninstallApp(${idx})">官方卸载</button>
+      </div>`).join("");
+  }
+
+  function escapeHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function toggleItem(encId, checked) {
+    const id = decodeURIComponent(encId);
+    if (checked) selectedIds.add(id);
+    else selectedIds.delete(id);
+    updateSelectedSummary();
+  }
+
+  function toggleSelectAll(listKey) {
+    const items = scanData[listKey] || [];
+    const allChecked = items.length > 0 && items.every(i => selectedIds.has(i.id));
+    items.forEach(i => { if (allChecked) selectedIds.delete(i.id); else selectedIds.add(i.id); });
+    renderItems(listKey, "list-" + listKey);
+    updateSelectedSummary();
+  }
+
+  function getSelectedItems() {
+    const all = [...(scanData.safe || []), ...(scanData.aged || []), ...(scanData.installers || [])];
+    return all.filter(i => selectedIds.has(i.id));
+  }
+
+  function updateSelectedSummary() {
+    const sel = getSelectedItems();
+    const totalMb = sel.reduce((acc, i) => acc + i.size_mb, 0);
+    document.getElementById("selectedSize").textContent = fmtSize(totalMb);
+    document.getElementById("btnClean").disabled = sel.length === 0;
+  }
+
+  async function runScan() {
+    const btn = document.getElementById("btnScan");
+    btn.disabled = true; btn.textContent = "⏳ 扫描中...";
+    selectedIds.clear();
+    const days = parseInt(document.getElementById("daysInput").value || "30", 10);
+    try {
+      const resp = await fetch(`/api/scan?days=${days}`);
+      scanData = await resp.json();
+      renderDrives(scanData.drives || []);
+      // 默认仅自动勾选无管理员要求的绿色安全项
+      (scanData.safe || []).forEach(i => { if (!i.needs_admin) selectedIds.add(i.id); });
+      document.getElementById("cnt-safe").textContent = `(${scanData.safe.length})`;
+      document.getElementById("cnt-aged").textContent = `(${scanData.aged.length})`;
+      document.getElementById("cnt-inst").textContent = `(${scanData.installers.length})`;
+      renderItems("safe", "list-safe");
+      renderItems("aged", "list-aged");
+      renderItems("installers", "list-installers");
+      renderApps();
+      document.getElementById("reportArea").value = scanData.sanitized_report || "";
+      updateSelectedSummary();
+      appendLog("ok", `扫描完成：发现 ${scanData.safe.length} 项安全缓存、${scanData.aged.length} 项历史数据、${scanData.installers.length} 个大安装包。`);
+      showToast("扫描完成！");
+    } catch (e) {
+      appendLog("err", "扫描失败：" + e);
+    } finally {
+      btn.disabled = false; btn.textContent = "🔍 重新扫描";
+    }
+  }
+
+  async function cleanSelected() {
+    const items = getSelectedItems();
+    if (!items.length) return;
+    const useRecycle = document.getElementById("recycleCheck").checked;
+    const modeText = useRecycle ? "移入回收站（可还原）" : "永久彻底删除（不可恢复）";
+    if (!confirm(`确定要将选中的 ${items.length} 项【${modeText}】吗？`)) return;
+
+    const btn = document.getElementById("btnClean");
+    btn.disabled = true; btn.textContent = "🧹 清理中...";
+    try {
+      const resp = await fetch("/api/clean", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items, use_recycle_bin: useRecycle }),
+      });
+      const res = await resp.json();
+      renderDrives(res.drives || []);
+      (res.logs || []).forEach(l => appendLog(l.status, `[${l.name}] ${l.msg}`));
+      document.getElementById("logSummary").textContent = `本次共释放 ${fmtSize(res.freed_mb)}`;
+      showToast(`清理完成！本次释放 ${fmtSize(res.freed_mb)}`);
+      await runScan();
+    } catch (e) {
+      appendLog("err", "清理出错：" + e);
+    } finally {
+      btn.disabled = false;
+      updateSelectedSummary();
+    }
+  }
+
+  async function uninstallApp(idx) {
+    const app = scanData.apps[idx];
+    if (!app) return;
+    const resp = await fetch("/api/uninstall", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uninstall_cmd: app.uninstall_cmd }),
+    });
+    const res = await resp.json();
+    appendLog(res.ok ? "ok" : "err", `[卸载 ${app.name}] ${res.msg}`);
+    showToast(res.msg);
+  }
+
+  function copyReport() {
+    const text = document.getElementById("reportArea").value;
+    if (!text) { showToast("请先点击「开始全面扫描」"); return; }
+    navigator.clipboard.writeText(text).then(() => showToast("已复制脱敏报告！可直接粘贴给任意 AI"));
+  }
+
+  async function askAI() {
+    const report = document.getElementById("reportArea").value;
+    if (!report) { showToast("请先扫描生成报告"); return; }
+    const api_base = document.getElementById("apiBase").value.trim();
+    const api_key = document.getElementById("apiKey").value.trim();
+    const model = document.getElementById("apiModel").value.trim();
+    localStorage.setItem("ai_cleaner_base", api_base);
+    localStorage.setItem("ai_cleaner_model", model);
+    if (api_key) localStorage.setItem("ai_cleaner_key", api_key);
+
+    const btn = document.getElementById("btnAskAI");
+    const out = document.getElementById("aiOutput");
+    btn.disabled = true; btn.textContent = "🤖 AI 正在分析磁盘报告...";
+    out.textContent = "正在请求 AI 顾问生成人类清理提示，请稍候...";
+    try {
+      const resp = await fetch("/api/ai_analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ report, api_base, api_key, model }),
+      });
+      const res = await resp.json();
+      out.textContent = res.ok ? res.reply : ("❌ " + res.error);
+    } catch (e) {
+      out.textContent = "❌ 请求异常：" + e;
+    } finally {
+      btn.disabled = false; btn.textContent = "✨ 让 AI 解读风险并给出清理建议";
+    }
+  }
+
+  async function relaunchAdmin() {
+    const resp = await fetch("/api/relaunch_admin", { method: "POST" });
+    const res = await resp.json();
+    if (res.ok) showToast("请在弹出的 UAC 窗口中点击「是」以管理员重启");
+    else showToast("已取消或未能启动管理员模式");
+  }
+
+  function appendLog(type, text) {
+    const box = document.getElementById("logBox");
+    const div = document.createElement("div");
+    div.className = type === "ok" ? "log-ok" : type === "err" ? "log-err" : "log-skip";
+    div.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+    box.prepend(div);
+  }
+
+  // 初始化状态与加载本地保存的 AI 配置
+  (async function init() {
+    document.getElementById("apiBase").value = localStorage.getItem("ai_cleaner_base") || "https://api.deepseek.com/v1";
+    document.getElementById("apiModel").value = localStorage.getItem("ai_cleaner_model") || "deepseek-chat";
+    document.getElementById("apiKey").value = localStorage.getItem("ai_cleaner_key") || "";
+    try {
+      const st = await (await fetch("/api/status")).json();
+      renderDrives(st.drives || []);
+      if (st.is_admin) {
+        document.getElementById("adminBadge").classList.remove("hidden");
+        document.getElementById("btnAdmin").classList.add("hidden");
+      }
+    } catch (e) {}
+  })();
+</script>
+</body>
+</html>
