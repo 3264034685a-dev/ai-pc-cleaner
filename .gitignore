@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.log
+*.exe
+dist/
+build/
+.env
+config.local.json
+.vscode/
+.idea/
