@@ -489,6 +489,20 @@
       </span>
       <span class="nav-count" id="cnt-aged">0</span>
     </button>
+    <button class="nav-item" data-tab="dproject" onclick="switchTab('dproject')">
+      <span class="nav-left">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        D 盘项目缓存
+      </span>
+      <span class="nav-count" id="cnt-dproject">0</span>
+    </button>
+    <button class="nav-item" data-tab="stale" onclick="switchTab('stale')">
+      <span class="nav-left">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        陈年旧账 (按时间)
+      </span>
+      <span class="nav-count" id="cnt-stale">0</span>
+    </button>
     <button class="nav-item" data-tab="installers" onclick="switchTab('installers')">
       <span class="nav-left">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
@@ -526,7 +540,14 @@
     <header class="topbar">
       <div class="topbar-title" id="pageTitle">安全缓存与更新残留</div>
       <div class="topbar-actions">
-        <label class="toggle-label" title="扫描 AI 历史快照时，保留最近 N 天内修改过的文件">
+        <label class="toggle-label" title="切换所有列表的排序方式">
+          排序
+          <select id="sortSelect" class="days-input" style="width:auto;padding:2px 6px" onchange="rerenderAll()">
+            <option value="oldest" selected>最久未动优先</option>
+            <option value="size">体积最大优先</option>
+          </select>
+        </label>
+        <label class="toggle-label" title="扫描 AI 历史快照与陈年旧账时，保留最近 N 天内修改过的文件">
           保留最近
           <input type="number" id="daysInput" class="days-input" value="30" min="1" max="365">
           天
@@ -572,6 +593,38 @@
           <button class="btn btn-secondary btn-sm" onclick="toggleSelectAll('aged')">全选 / 取消</button>
         </div>
         <div class="list-table" id="list-aged">
+          <div class="empty">请先点击右上角「扫描磁盘」</div>
+        </div>
+      </section>
+
+      <!-- Tab: D Drive Project Caches -->
+      <section id="tab-dproject" class="card hidden">
+        <div class="card-head">
+          <div>
+            <div class="card-title">D 盘等非系统盘 · 项目缓存与历史快照</div>
+            <div class="card-sub">只识别可再生的 .bak_* 旧快照、浏览器测试缓存与旧图备份，按最后调用时间从旧到新排序；项目正文、词库、密钥等受保护名单拦截，绝不盲扫。</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="toggleSelectAll('dproject')">全选 / 取消</button>
+        </div>
+        <div style="padding:0 20px 14px">
+          <label class="field-label">扫描目录（每行一个，默认读取本机配置；留空 = 扫描整个 D 盘，全盘约需 2~3 分钟）</label>
+          <textarea id="drootsInput" class="textarea" rows="2" placeholder="每行一个 D 盘目录，例如 D:\应用数据\...\英语真题切题"></textarea>
+        </div>
+        <div class="list-table" id="list-dproject">
+          <div class="empty">请先点击右上角「扫描磁盘」</div>
+        </div>
+      </section>
+
+      <!-- Tab: Stale Items (Oldest First) -->
+      <section id="tab-stale" class="card hidden">
+        <div class="card-head">
+          <div>
+            <div class="card-title">全盘陈年旧账（超过设定天数未动，默认最久排最前）</div>
+            <div class="card-sub">扫描下载、桌面、文档、视频、图片及非系统盘根目录中超过 5 MB 且久未改动的目录与文件，自动跳过 Windows/Program Files 等系统目录。</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="toggleSelectAll('stale')">全选 / 取消</button>
+        </div>
+        <div class="list-table" id="list-stale">
           <div class="empty">请先点击右上角「扫描磁盘」</div>
         </div>
       </section>
@@ -657,11 +710,13 @@
   const PAGE_TITLES = {
     safe: "安全缓存与更新残留",
     aged: "AI 工具历史数据与旧日志",
+    dproject: "D 盘项目缓存与历史快照",
+    stale: "全盘陈年旧账（按时间排序）",
     installers: "大体积安装包与已安装软件",
     ai: "AI 智能解读与风险提示"
   };
 
-  let scanData = { safe: [], aged: [], installers: [], apps: [], sanitized_report: "" };
+  let scanData = { safe: [], aged: [], dproject: [], stale: [], installers: [], apps: [], sanitized_report: "" };
   const selectedIds = new Set();
 
   function showToast(msg) {
@@ -706,7 +761,7 @@
 
   function switchTab(name) {
     document.querySelectorAll(".nav-item").forEach(el => el.classList.toggle("active", el.dataset.tab === name));
-    ["safe", "aged", "installers", "ai"].forEach(t => {
+    ["safe", "aged", "dproject", "stale", "installers", "ai"].forEach(t => {
       document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
     });
     document.getElementById("pageTitle").textContent = PAGE_TITLES[name] || "";
@@ -733,8 +788,38 @@
     }).join("");
   }
 
+  function parseDateKey(d) {
+    if (!d) return "9999-99-99";
+    const m = String(d).match(/\d{4}-\d{2}-\d{2}/);
+    return m ? m[0] : "9999-99-99";
+  }
+
+  function sortList(items) {
+    const mode = document.getElementById("sortSelect")?.value || "oldest";
+    const arr = [...items];
+    if (mode === "oldest") {
+      arr.sort((a, b) => {
+        const da = parseDateKey(a.latest), db = parseDateKey(b.latest);
+        if (da !== db) return da.localeCompare(db);
+        return (b.size_mb || 0) - (a.size_mb || 0);
+      });
+    } else {
+      arr.sort((a, b) => (b.size_mb || 0) - (a.size_mb || 0));
+    }
+    return arr;
+  }
+
+  function rerenderAll() {
+    renderItems("safe", "list-safe");
+    renderItems("aged", "list-aged");
+    renderItems("dproject", "list-dproject");
+    renderItems("stale", "list-stale");
+    renderItems("installers", "list-installers");
+    renderApps();
+  }
+
   function renderItems(listKey, containerId) {
-    const items = scanData[listKey] || [];
+    const items = sortList(scanData[listKey] || []);
     const box = document.getElementById(containerId);
     if (!items.length) {
       box.innerHTML = `<div class="empty">当前分类非常干净，未发现需要清理的项目。</div>`;
@@ -748,11 +833,12 @@
           ? `<span class="tag tag-yellow">按时间</span>`
           : `<span class="tag tag-red">需确认</span>`;
       const adminTag = it.needs_admin ? `<span class="tag tag-blue">管理员</span>` : "";
+      const ageTag = it.age_days ? `<span class="tag tag-yellow">闲置 ${it.age_days} 天</span>` : "";
       return `
         <div class="row">
           <input type="checkbox" ${checked} onchange="toggleItem('${encodeURIComponent(it.id)}', this.checked)">
           <div class="row-main">
-            <div class="row-name">${escapeHtml(it.name)} ${badge} ${adminTag}</div>
+            <div class="row-name">${escapeHtml(it.name)} ${badge} ${ageTag} ${adminTag}</div>
             <div class="row-path" title="${escapeHtml(it.path)}">${escapeHtml(it.path)}</div>
             <div class="row-desc">${escapeHtml(it.description)}</div>
           </div>
@@ -763,13 +849,21 @@
   }
 
   function renderApps() {
-    const apps = scanData.apps || [];
+    const mode = document.getElementById("sortSelect")?.value || "oldest";
+    const apps = [...(scanData.apps || [])];
+    if (mode === "oldest") {
+      apps.sort((a, b) => (a.install_date || "99999999").localeCompare(b.install_date || "99999999"));
+    } else {
+      apps.sort((a, b) => (b.size_mb || 0) - (a.size_mb || 0));
+    }
     const box = document.getElementById("list-apps");
     if (!apps.length) {
       box.innerHTML = `<div class="empty">未检测到超过 50 MB 的已安装软件记录。</div>`;
       return;
     }
-    box.innerHTML = apps.map((a, idx) => `
+    box.innerHTML = apps.map(a => {
+      const origIdx = (scanData.apps || []).indexOf(a);
+      return `
       <div class="row app-row">
         <div class="row-main">
           <div class="row-name">${escapeHtml(a.name)}</div>
@@ -777,9 +871,10 @@
         </div>
         <div class="row-size">${fmtSize(a.size_mb)}</div>
         <div style="text-align:right">
-          <button class="btn btn-danger-outline btn-sm" onclick="uninstallApp(${idx})">官方卸载</button>
+          <button class="btn btn-danger-outline btn-sm" onclick="uninstallApp(${origIdx})">官方卸载</button>
         </div>
-      </div>`).join("");
+      </div>`;
+    }).join("");
   }
 
   function toggleItem(encId, checked) {
@@ -798,7 +893,7 @@
   }
 
   function getSelectedItems() {
-    const all = [...(scanData.safe || []), ...(scanData.aged || []), ...(scanData.installers || [])];
+    const all = [...(scanData.safe || []), ...(scanData.aged || []), ...(scanData.dproject || []), ...(scanData.stale || []), ...(scanData.installers || [])];
     return all.filter(i => selectedIds.has(i.id));
   }
 
@@ -815,22 +910,30 @@
     btn.textContent = "扫描中...";
     selectedIds.clear();
     const days = parseInt(document.getElementById("daysInput").value || "30", 10);
+    const roots = (document.getElementById("drootsInput").value || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    localStorage.setItem("ai_cleaner_droots", roots.join("\n"));
     try {
-      const resp = await fetch(`/api/scan?days=${days}`);
+      const params = new URLSearchParams({ days: String(days) });
+      if (roots.length) params.set("project_roots", roots.join("|"));
+      const resp = await fetch(`/api/scan?${params.toString()}`);
       scanData = await resp.json();
       renderDrives(scanData.drives || []);
       (scanData.safe || []).forEach(i => { if (!i.needs_admin) selectedIds.add(i.id); });
       document.getElementById("cnt-safe").textContent = scanData.safe.length;
       document.getElementById("cnt-aged").textContent = scanData.aged.length;
+      document.getElementById("cnt-dproject").textContent = scanData.dproject.length;
+      document.getElementById("cnt-stale").textContent = (scanData.stale || []).length;
       document.getElementById("cnt-inst").textContent = scanData.installers.length;
-      renderItems("safe", "list-safe");
-      renderItems("aged", "list-aged");
-      renderItems("installers", "list-installers");
-      renderApps();
+      rerenderAll();
       document.getElementById("reportArea").value = scanData.sanitized_report || "";
       updateSelectedSummary();
-      appendLog("ok", `扫描完成：安全缓存 ${scanData.safe.length} 项，AI 历史 ${scanData.aged.length} 项，大安装包 ${scanData.installers.length} 项。`);
-      showToast("扫描完成");
+      appendLog("ok", `扫描完成：安全缓存 ${scanData.safe.length} 项，AI 历史 ${scanData.aged.length} 项，D 盘项目缓存 ${scanData.dproject.length} 项，陈年旧账 ${(scanData.stale || []).length} 项，大安装包 ${scanData.installers.length} 项。`);
+      if (scanData.dproject_truncated) {
+        appendLog("err", "D 盘扫描达到时间上限，结果可能不完整；请在「D 盘项目缓存」里缩小扫描目录后重试。");
+        showToast("扫描完成（D 盘范围过大，结果可能不全）");
+      } else {
+        showToast("扫描完成");
+      }
     } catch (e) {
       appendLog("err", "扫描失败：" + e);
     } finally {
@@ -946,6 +1049,8 @@
     try {
       const st = await (await fetch("/api/status")).json();
       renderDrives(st.drives || []);
+      const dr = document.getElementById("drootsInput");
+      if (dr) dr.value = localStorage.getItem("ai_cleaner_droots") ?? (st.dproject_roots || []).join("\n");
       if (st.is_admin) {
         document.getElementById("adminPill").classList.remove("hidden");
         document.getElementById("btnAdmin").classList.add("hidden");
