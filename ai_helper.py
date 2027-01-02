@@ -46,6 +46,21 @@ def build_sanitized_report(scan_data: Dict[str, Any]) -> str:
     for app in scan_data.get("apps", [])[:15]:
         lines.append(f"- {app['name']} | 约 {app['size_mb']} MB | 安装日期: {app.get('install_date') or '-'}")
 
+    prog_ov = scan_data.get("programs_overview") or {}
+    progs = prog_ov.get("programs") or []
+    if progs:
+        lines.append("\n## 6. 🧩 已托管本地程序与按钮/功能闲置统计（按最久未用排序）")
+        for p in progs[:20]:
+            st_txt = "运行中" if p.get("alive") is True else ("未启动" if p.get("alive") is False else "静态页/脚本")
+            lines.append(
+                f"- 程序「{p['label']}」({p['id']}) | 状态: {st_txt} | 最后使用: {p.get('last_used') or '暂无记录'} | "
+                f"已追踪功能 {p.get('feature_count', 0)} 个（长期未用/0次点击 {p.get('stale_feature_count', 0)} 个）"
+            )
+            for f in (p.get("features") or [])[:8]:
+                if f.get("never_used") or f.get("is_stale"):
+                    age = "从未点击" if f.get("never_used") else f"闲置 {f.get('unused_days')} 天"
+                    lines.append(f"    · [可评估删减] 按钮「{f['label']}」({age}, 累计点击 {f['clicks']} 次)")
+
     lines.append("\n---")
     lines.append("请你扮演一位严谨、说人话的电脑清理顾问：")
     lines.append("1. 用大白话告诉我上面哪些可以**闭眼安全删**、哪些**绝对别乱动**；")
