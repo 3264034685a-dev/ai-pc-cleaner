@@ -1,0 +1,10 @@
+{
+  "apps": [
+    {
+      "id": "my-dashboard",
+      "label": "My Local Dashboard",
+      "port": 8080,
+      "note": "Example local web app. Copy this file to apps_registry.json and add your own tools."
+    }
+  ]
+}
