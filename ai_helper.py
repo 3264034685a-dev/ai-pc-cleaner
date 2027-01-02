@@ -24,6 +24,20 @@ def build_sanitized_report(scan_data: Dict[str, Any]) -> str:
     for item in scan_data.get("aged", [])[:15]:
         lines.append(f"- {item['name']} | 可清 {item['size_mb']} MB | 路径: {item['display_path']} | 最近改动: {item.get('latest') or '-'}")
 
+    lines.append("\n## 3.5 💾 D 盘等非系统盘项目缓存与历史快照（按最后调用时间从旧到新）")
+    for item in scan_data.get("dproject", [])[:15]:
+        lines.append(
+            f"- {item['name']} | {item['size_mb']} MB | {item['files']} 个 | "
+            f"最后调用: {item.get('latest') or '-'} | 路径: {item['display_path']}"
+        )
+
+    lines.append("\n## 3.8 ⏳ 全盘陈年旧账（超过设定天数未动，按最久未动排序）")
+    for item in scan_data.get("stale", [])[:20]:
+        lines.append(
+            f"- {item['name']} | {item['size_mb']} MB | 已闲置 {item.get('age_days', '?')} 天 | "
+            f"最后改动: {item.get('latest') or '-'} | 路径: {item['display_path']}"
+        )
+
     lines.append("\n## 4. 🔴 大体积安装包/压缩包（桌面与下载目录）")
     for item in scan_data.get("installers", [])[:15]:
         lines.append(f"- {item['name']} | {item['size_mb']} MB | 修改日期: {item.get('latest') or '-'} | 路径: {item['display_path']}")
