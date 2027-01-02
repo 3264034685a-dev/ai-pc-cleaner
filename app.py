@@ -12,12 +12,28 @@ import time
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import List
 
 import ai_helper
 import scanner
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UI_FILE = os.path.join(BASE_DIR, "ui", "index.html")
+ROOTS_FILE = os.path.join(BASE_DIR, "scan_roots.json")
+
+
+def get_saved_project_roots() -> List[str]:
+    """读取用户配置的 D 盘扫描目录（本机用户数据，不写死在源码里）。"""
+    try:
+        with open(ROOTS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        roots = data.get("roots", [])
+        return [
+            r for r in roots
+            if isinstance(r, str) and os.path.isdir(r) and not scanner._is_protected_drive_path(r)
+        ]
+    except (OSError, ValueError):
+        return []
 
 
 def find_free_port() -> int:
@@ -76,6 +92,7 @@ class CleanerHandler(BaseHTTPRequestHandler):
             self._send_json({
                 "is_admin": scanner.is_admin(),
                 "drives": scanner.get_drives_info(),
+                "dproject_roots": get_saved_project_roots(),
             })
             return
 
@@ -83,11 +100,23 @@ class CleanerHandler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             days = int(qs.get("days", ["30"])[0])
             days = max(1, min(365, days))
+            if "project_roots" in qs:
+                raw = qs["project_roots"][0] or ""
+                roots = [
+                    p.strip() for p in raw.replace("|", "\n").splitlines() if p.strip()
+                ]
+                roots = [p for p in roots if os.path.isdir(p) and not scanner._is_protected_drive_path(p)]
+            else:
+                roots = get_saved_project_roots()
             result = {
                 "is_admin": scanner.is_admin(),
                 "drives": scanner.get_drives_info(),
                 "safe": scanner.scan_safe_caches(),
                 "aged": scanner.scan_aged_ai_data(older_than_days=days),
+                "dproject": scanner.scan_drive_projects(older_than_days=days, roots=roots),
+                "dproject_truncated": scanner.LAST_SCAN_TRUNCATED,
+                "dproject_roots": roots,
+                "stale": scanner.scan_stale_items(older_than_days=days, min_mb=5),
                 "installers": scanner.scan_installers(min_mb=20),
                 "apps": scanner.scan_installed_apps(limit=30),
                 "days": days,
@@ -140,7 +169,7 @@ def main():
     port = find_free_port()
     url = f"http://127.0.0.1:{port}"
     server = ThreadingHTTPServer(("127.0.0.1", port), CleanerHandler)
-    print(f"AI 电脑管家已启动: {url}")
+    print(f"AI 电脑管家已启动: {url}", flush=True)
     if "--no-browser" not in sys.argv:
         threading.Timer(0.4, lambda: open_app_window(url)).start()
     try:
