@@ -6,5 +6,8 @@ dist/
 build/
 .env
 config.local.json
+scan_roots.json
+apps_registry.json
+usage_stats.json
 .vscode/
 .idea/
