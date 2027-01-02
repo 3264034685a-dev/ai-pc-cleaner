@@ -15,11 +15,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import List
 
 import ai_helper
+import program_manager
 import scanner
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UI_FILE = os.path.join(BASE_DIR, "ui", "index.html")
+TRACKER_JS = os.path.join(BASE_DIR, "ui", "usage_tracker.js")
 ROOTS_FILE = os.path.join(BASE_DIR, "scan_roots.json")
+PREFERRED_PORT = 18799
 
 
 def get_saved_project_roots() -> List[str]:
@@ -37,9 +40,15 @@ def get_saved_project_roots() -> List[str]:
 
 
 def find_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    # 优先绑定固定本地端口 18799，方便外部本地网页稳定上报按钮埋点
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", PREFERRED_PORT))
+            return PREFERRED_PORT
+    except OSError:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
 
 
 def open_app_window(url: str) -> None:
@@ -63,13 +72,24 @@ class CleanerHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass  # 保持控制台安静
 
-    def _send_json(self, data: dict, status: int = 200):
+    def _send_json(self, data: dict, status: int = 200, cors: bool = False):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
 
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length", 0))
@@ -86,6 +106,23 @@ class CleanerHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+            return
+
+        if parsed.path == "/usage_tracker.js":
+            with open(TRACKER_JS, "rb") as f:
+                data = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        if parsed.path == "/api/programs":
+            qs = urllib.parse.parse_qs(parsed.query)
+            days = max(1, min(365, int(qs.get("days", ["30"])[0])))
+            self._send_json(program_manager.get_programs_overview(stale_days=days))
             return
 
         if parsed.path == "/api/status":
@@ -119,6 +156,7 @@ class CleanerHandler(BaseHTTPRequestHandler):
                 "stale": scanner.scan_stale_items(older_than_days=days, min_mb=5),
                 "installers": scanner.scan_installers(min_mb=20),
                 "apps": scanner.scan_installed_apps(limit=30),
+                "programs_overview": program_manager.get_programs_overview(stale_days=days),
                 "days": days,
             }
             result["sanitized_report"] = ai_helper.build_sanitized_report(result)
@@ -153,6 +191,24 @@ class CleanerHandler(BaseHTTPRequestHandler):
                 model=body.get("model", ""),
             )
             self._send_json(res)
+            return
+
+        if parsed.path == "/api/telemetry":
+            body = self._read_json()
+            self._send_json(program_manager.record_telemetry(body), cors=True)
+            return
+
+        if parsed.path == "/api/programs/start":
+            body = self._read_json()
+            self._send_json(program_manager.start_program(str(body.get("id", ""))))
+            return
+
+        if parsed.path == "/api/programs/remove_feature":
+            body = self._read_json()
+            self._send_json(program_manager.remove_feature_record(
+                str(body.get("app_id", "")),
+                str(body.get("feature_id", "")),
+            ))
             return
 
         if parsed.path == "/api/relaunch_admin":
