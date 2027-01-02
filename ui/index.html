@@ -512,6 +512,13 @@
     </button>
 
     <div class="nav-group-label">智能辅助</div>
+    <button class="nav-item" data-tab="programs" onclick="switchTab('programs')">
+      <span class="nav-left">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        程序与功能管家
+      </span>
+      <span class="nav-count" id="cnt-programs">0</span>
+    </button>
     <button class="nav-item" data-tab="ai" onclick="switchTab('ai')">
       <span class="nav-left">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4z"/><path d="M18 14a6 6 0 0 1-12 0"/><line x1="12" y1="20" x2="12" y2="22"/></svg>
@@ -656,6 +663,20 @@
         </div>
       </section>
 
+      <!-- Tab: Program & Feature Manager -->
+      <section id="tab-programs" class="card hidden">
+        <div class="card-head">
+          <div>
+            <div class="card-title">本地程序与按钮/功能使用管家（最久未用优先）</div>
+            <div class="card-sub">自动追踪已接入本地程序的每个按钮与功能点击记录。长期未用或从未点击的功能会排在最前，提示你精简界面与死代码。</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="refreshPrograms()">刷新使用统计</button>
+        </div>
+        <div class="list-table" id="list-programs">
+          <div class="empty">正在读取程序与功能追踪数据...</div>
+        </div>
+      </section>
+
       <!-- Tab: AI Advisor -->
       <section id="tab-ai" class="card hidden">
         <div class="card-head">
@@ -713,10 +734,11 @@
     dproject: "D 盘项目缓存与历史快照",
     stale: "全盘陈年旧账（按时间排序）",
     installers: "大体积安装包与已安装软件",
+    programs: "程序与功能使用管家",
     ai: "AI 智能解读与风险提示"
   };
 
-  let scanData = { safe: [], aged: [], dproject: [], stale: [], installers: [], apps: [], sanitized_report: "" };
+  let scanData = { safe: [], aged: [], dproject: [], stale: [], installers: [], apps: [], programs_overview: null, sanitized_report: "" };
   const selectedIds = new Set();
 
   function showToast(msg) {
@@ -761,10 +783,11 @@
 
   function switchTab(name) {
     document.querySelectorAll(".nav-item").forEach(el => el.classList.toggle("active", el.dataset.tab === name));
-    ["safe", "aged", "dproject", "stale", "installers", "ai"].forEach(t => {
+    ["safe", "aged", "dproject", "stale", "installers", "programs", "ai"].forEach(t => {
       document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
     });
     document.getElementById("pageTitle").textContent = PAGE_TITLES[name] || "";
+    if (name === "programs") refreshPrograms();
   }
 
   function renderDrives(drives) {
@@ -924,6 +947,7 @@
       document.getElementById("cnt-dproject").textContent = scanData.dproject.length;
       document.getElementById("cnt-stale").textContent = (scanData.stale || []).length;
       document.getElementById("cnt-inst").textContent = scanData.installers.length;
+      if (scanData.programs_overview) renderPrograms(scanData.programs_overview);
       rerenderAll();
       document.getElementById("reportArea").value = scanData.sanitized_report || "";
       updateSelectedSummary();
@@ -1023,6 +1047,89 @@
     }
   }
 
+  async function refreshPrograms() {
+    const days = parseInt(document.getElementById("daysInput").value || "30", 10);
+    try {
+      const ov = await (await fetch(`/api/programs?days=${days}`)).json();
+      scanData.programs_overview = ov;
+      renderPrograms(ov);
+    } catch (e) {
+      appendLog("err", "读取程序管家失败：" + e);
+    }
+  }
+
+  function renderPrograms(ov) {
+    const progs = (ov && ov.programs) || [];
+    document.getElementById("cnt-programs").textContent = progs.length;
+    const box = document.getElementById("list-programs");
+    if (!progs.length) {
+      box.innerHTML = `<div class="empty">暂未注册托管程序（请配置本地 apps_registry.json 或在网页中引入 usage_tracker.js）。</div>`;
+      return;
+    }
+    box.innerHTML = progs.map(p => {
+      const statusTag = p.alive === true
+        ? `<span class="tag tag-green">运行中 :${p.port}</span>`
+        : p.alive === false
+          ? `<span class="tag tag-yellow">未启动 :${p.port}</span>`
+          : `<span class="tag tag-blue">网页 / 脚本</span>`;
+      const staleTag = p.stale_feature_count > 0
+        ? `<span class="tag tag-red">${p.stale_feature_count} 个按钮久未用</span>`
+        : (p.tracked ? `<span class="tag tag-green">功能活跃</span>` : `<span class="tag">待接入点击记录</span>`);
+      const startBtn = p.can_start && p.alive !== true
+        ? `<button class="btn btn-secondary btn-sm" onclick="startProgram('${escapeHtml(p.id)}')">启动</button>`
+        : "";
+      const featRows = (p.features || []).length
+        ? `<div style="margin-top:10px;border-top:1px dashed var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px">
+            ${p.features.map(f => {
+              const fTag = f.never_used
+                ? `<span class="tag tag-red">从未点击 · 可考虑删除</span>`
+                : f.is_stale
+                  ? `<span class="tag tag-yellow">闲置 ${f.unused_days} 天 · 建议评估</span>`
+                  : `<span class="tag tag-green">近 ${f.unused_days ?? 0} 天用过</span>`;
+              return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;padding:4px 8px;border-radius:6px;background:var(--surface-subtle)">
+                <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                  <strong>${escapeHtml(f.label)}</strong> ${fTag}
+                  <span style="color:var(--muted);margin-left:6px">累计 ${f.clicks} 次 · 上次 ${f.last_used || "无"}</span>
+                </div>
+                <button class="btn btn-secondary btn-sm" style="padding:2px 8px;font-size:11px" onclick="removeFeature('${escapeHtml(p.id)}','${encodeURIComponent(f.id)}')">移出追踪</button>
+              </div>`;
+            }).join("")}
+          </div>`
+        : `<div style="margin-top:6px;font-size:11.5px;color:var(--muted)">打开该页面并点击按钮后，这里会自动列出每个按钮的使用频率与闲置天数。</div>`;
+
+      return `<div class="row" style="grid-template-columns:1fr auto;align-items:start">
+        <div class="row-main">
+          <div class="row-name">${escapeHtml(p.label)} ${statusTag} ${staleTag}</div>
+          <div class="row-desc">${escapeHtml(p.note || p.id)} · 打开 ${p.open_count} 次 · 最近使用：${p.last_used || "暂无记录"}</div>
+          ${featRows}
+        </div>
+        <div style="display:flex;gap:6px;align-items:center">${startBtn}</div>
+      </div>`;
+    }).join("");
+  }
+
+  async function startProgram(id) {
+    const res = await (await fetch("/api/programs/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    })).json();
+    appendLog(res.ok ? "ok" : "err", res.msg);
+    showToast(res.msg);
+    setTimeout(refreshPrograms, 1200);
+  }
+
+  async function removeFeature(appId, encFid) {
+    const feature_id = decodeURIComponent(encFid);
+    const res = await (await fetch("/api/programs/remove_feature", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ app_id: appId, feature_id }),
+    })).json();
+    showToast(res.msg);
+    refreshPrograms();
+  }
+
   async function relaunchAdmin() {
     const resp = await fetch("/api/relaunch_admin", { method: "POST" });
     const res = await resp.json();
@@ -1055,6 +1162,7 @@
         document.getElementById("adminPill").classList.remove("hidden");
         document.getElementById("btnAdmin").classList.add("hidden");
       }
+      refreshPrograms();
     } catch (e) {}
   })();
 </script>
